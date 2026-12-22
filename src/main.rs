@@ -81,6 +81,15 @@ struct Cli {
     #[arg(long = "ts-format", value_name = "FMT")]
     ts_format: Option<String>,
 
+    /// Treat multi-line trace blocks (e.g. SMPP PDUs, stack traces) as a single record
+    /// bounded by --record-start or [window].timestamp_regex
+    #[arg(short = 'M', long = "multiline")]
+    multiline: bool,
+
+    /// Regex marking the start of a new multi-line trace record (implies --multiline)
+    #[arg(long = "record-start", value_name = "REGEX")]
+    record_start: Option<String>,
+
     /// Write matched lines (deduplicated, original order) to a file instead of stdout
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output: Option<PathBuf>,
@@ -123,6 +132,8 @@ fn main() -> ExitCode {
             cli.max_rounds,
             cli.ts_regex.as_deref(),
             cli.ts_format.as_deref(),
+            cli.multiline,
+            cli.record_start.as_deref(),
         ) {
             Ok(rf) => rf,
             Err(e) => {
@@ -165,6 +176,8 @@ fn main() -> ExitCode {
         from_epoch,
         to_epoch,
         output: cli.output,
+        multiline: cli.multiline,
+        record_start: cli.record_start,
     };
 
     if let Err(e) = run(&rule_file, &opts) {

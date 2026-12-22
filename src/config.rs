@@ -17,7 +17,7 @@ pub struct RuleFile {
     pub extract: Vec<ExtractRule>,
 }
 
-/// Optional timestamp extraction settings for slicing & bounded windows.
+/// Optional timestamp extraction & multi-line record settings.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct WindowConfig {
     /// Regex whose first capture group (or full match) extracts the timestamp string.
@@ -26,6 +26,14 @@ pub struct WindowConfig {
     /// Supported formats: "YYYY-MM-DD HH:MM:SS" (default) or "DD.MM.YYYY HH:MM:SS".
     #[serde(default)]
     pub timestamp_format: Option<String>,
+    /// Group continuation lines (stack traces, SMPP PDUs, JSON payloads) into the
+    /// same logical trace record so matching, extraction, and output operate per record.
+    #[serde(default)]
+    pub multiline: bool,
+    /// Optional regex marking the start of a new multi-line record.
+    /// Defaults to `timestamp_regex` when `multiline = true` and this is omitted.
+    #[serde(default)]
+    pub record_start: Option<String>,
 }
 
 /// Initial seed search configuration.
@@ -113,6 +121,8 @@ pub fn build_adhoc_rule(
     max_rounds: usize,
     timestamp_regex: Option<&str>,
     timestamp_format: Option<&str>,
+    multiline: bool,
+    record_start: Option<&str>,
 ) -> Result<RuleFile, String> {
     let scope = if window.is_some() {
         RuleScope::Window
@@ -141,6 +151,8 @@ pub fn build_adhoc_rule(
         window: WindowConfig {
             timestamp_regex: timestamp_regex.map(|s| s.to_string()),
             timestamp_format: timestamp_format.map(|s| s.to_string()),
+            multiline: multiline || record_start.is_some(),
+            record_start: record_start.map(|s| s.to_string()),
         },
         seed: SeedConfig {
             literal: literal_seed,

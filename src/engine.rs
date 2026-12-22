@@ -1,5 +1,5 @@
 use crate::config::{parse_duration_secs, ExtractRule, RuleFile, RuleScope, TimestampFormat};
-use crate::io::for_each_line;
+use crate::io::for_each_record;
 use aho_corasick::AhoCorasick;
 use memchr::memmem;
 use regex::bytes::Regex;
@@ -17,6 +17,8 @@ pub struct RunOptions {
     pub from_epoch: Option<i64>,
     pub to_epoch: Option<i64>,
     pub output: Option<PathBuf>,
+    pub multiline: bool,
+    pub record_start: Option<String>,
 }
 
 /// Compiled timestamp parser (optional).
@@ -235,6 +237,27 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
     let ts_ext = TimestampExtractor::new(rule_file)?;
     let seed_matcher = SeedMatcher::build(&opts.seeds, rule_file.seed.literal)?;
 
+    // Compile optional multi-line record boundary regex.
+    // CLI flags (--multiline / --record-start) override or enable the TOML [window] setting.
+    let use_multiline = opts.multiline || opts.record_start.is_some() || rule_file.window.multiline;
+    let record_start_re: Option<Regex> = if use_multiline {
+        let pat = opts
+            .record_start
+            .as_deref()
+            .or(rule_file.window.record_start.as_deref())
+            .or(rule_file.window.timestamp_regex.as_deref())
+            .ok_or_else(|| {
+                "multiline mode requires --record-start, --ts-regex, or [window].timestamp_regex"
+                    .to_string()
+            })?;
+        Some(
+            Regex::new(pat)
+                .map_err(|e| format!("invalid record_start regex '{}': {}", pat, e))?,
+        )
+    } else {
+        None
+    };
+
     let mut global_rules = Vec::new();
     let mut window_rules = Vec::new();
     for r in &rule_file.extract {
@@ -255,7 +278,7 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
 
     // --- Round 0: Seed scan ---
     for (file_idx, path) in opts.files.iter().enumerate() {
-        for_each_line(path, |line_no, line| {
+        for_each_record(path, record_start_re.as_ref(), |line_no, line| {
             let ts = ts_ext.extract(line);
             if !ts_ext.in_range(ts, opts.from_epoch, opts.to_epoch) {
                 return Ok(true);
@@ -295,7 +318,7 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
 
         let mut next_pending: HashSet<String> = HashSet::new();
         for (file_idx, path) in opts.files.iter().enumerate() {
-            for_each_line(path, |line_no, line| {
+            for_each_record(path, record_start_re.as_ref(), |line_no, line| {
                 let ts = ts_ext.extract(line);
                 if !ts_ext.in_range(ts, opts.from_epoch, opts.to_epoch) {
                     return Ok(true);
@@ -336,6 +359,7 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
             }
             enrich_file_window(
                 path,
+                record_start_re.as_ref(),
                 &ts_ext,
                 &window_rules,
                 max_before_secs,
@@ -361,7 +385,7 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
         if hits.is_empty() {
             continue;
         }
-        for_each_line(path, |line_no, line| {
+        for_each_record(path, record_start_re.as_ref(), |line_no, line| {
             if hits.contains(&line_no) {
                 writer.write_all(line)?;
                 writer.write_all(b"\n")?;
@@ -382,6 +406,7 @@ pub fn run(rule_file: &RuleFile, opts: &RunOptions) -> Result<(), String> {
 /// forward until `t + after` or `stop_when`.
 fn enrich_file_window(
     path: &PathBuf,
+    record_start: Option<&Regex>,
     ts_ext: &TimestampExtractor,
     rules: &[CompiledRule],
     max_before_secs: i64,
@@ -395,7 +420,7 @@ fn enrich_file_window(
     let mut to_remove: Vec<(usize, String)> = Vec::new();
     let mut extra_hits: Vec<u64> = Vec::new();
 
-    for_each_line(path, |line_no, line| {
+    for_each_record(path, record_start, |line_no, line| {
         let ts = ts_ext.extract(line);
         if !ts_ext.in_range(ts, from_epoch, to_epoch) {
             return Ok(true);

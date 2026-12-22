@@ -1,4 +1,4 @@
-.TH RG-CHAIN 1 "December 2026" "rg-chain 0.1.0" "User Commands"
+.TH RG-CHAIN 1 "December 2026" "rg-chain 0.1.1" "User Commands"
 .SH NAME
 rg-chain \- fast, rule-driven transitive log correlation tool
 .SH SYNOPSIS
@@ -87,6 +87,16 @@ ad-hoc mode.
 \fB\-\-ts\-format\fR \fIFMT\fR
 Timestamp format used to parse \fB\-\-from\fR, \fB\-\-to\fR, and line timestamps:
 \fBYYYY\-MM\-DD HH:MM:SS\fR (default) or \fBDD.MM.YYYY HH:MM:SS\fR.
+.TP
+\fB\-M\fR, \fB\-\-multiline\fR
+Group continuation lines (such as SMPP PDUs, JSON payloads, or stack traces)
+into a single logical trace record bounded by \fB\-\-record\-start\fR or
+\fB[window].timestamp_regex\fR. Matching, extraction, and output all operate
+on the complete multi-line record.
+.TP
+\fB\-\-record\-start\fR \fIREGEX\fR
+Explicit regex marking the beginning of each multi-line trace record (implies
+\fB\-\-multiline\fR).
 .TP
 \fB\-o\fR, \fB\-\-output\fR \fIFILE\fR
 Write matched lines to \fIFILE\fR instead of standard output.

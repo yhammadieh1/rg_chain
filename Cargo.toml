@@ -1,6 +1,6 @@
 [package]
 name = "rg-chain"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Fast, rule-driven transitive log correlation tool built on ripgrep's core search crates"
 license = "MIT OR Apache-2.0"
