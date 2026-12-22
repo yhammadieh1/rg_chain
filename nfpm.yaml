@@ -31,8 +31,9 @@ contents:
     file_info:
       mode: 0644
 
-  - src: rules/*.toml
-    dst: /usr/share/rg-chain/rules/
+  - src: rules
+    dst: /usr/share/rg-chain/rules
+    type: tree
     file_info:
       mode: 0644
 

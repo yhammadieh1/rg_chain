@@ -129,8 +129,10 @@ jobs:
       - name: Install package and smoke-test on ${{ matrix.os_label }}
         run: |
           if [ "${{ matrix.pkg_type }}" = "deb" ]; then
+            dpkg-deb -c "${{ needs.build.outputs.deb_name }}"
             dpkg -i "${{ needs.build.outputs.deb_name }}"
           else
+            rpm -qlp "${{ needs.build.outputs.rpm_name }}"
             rpm -ivh "${{ needs.build.outputs.rpm_name }}"
           fi
 
