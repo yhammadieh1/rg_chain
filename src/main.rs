@@ -5,6 +5,7 @@ mod io;
 use clap::Parser;
 use config::{build_adhoc_rule, load_rule_file, TimestampFormat};
 use engine::{run, RunOptions};
+use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -97,7 +98,12 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
 
     if cli.man {
-        print!("{}", MAN_PAGE);
+        if let Err(e) = std::io::stdout().write_all(MAN_PAGE.as_bytes()) {
+            if e.kind() != std::io::ErrorKind::BrokenPipe {
+                eprintln!("rg-chain: {}", e);
+                return ExitCode::FAILURE;
+            }
+        }
         return ExitCode::SUCCESS;
     }
 

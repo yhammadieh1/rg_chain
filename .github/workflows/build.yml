@@ -128,6 +128,7 @@ jobs:
 
       - name: Install package and smoke-test on ${{ matrix.os_label }}
         run: |
+          set -x
           if [ "${{ matrix.pkg_type }}" = "deb" ]; then
             dpkg-deb -c "${{ needs.build.outputs.deb_name }}"
             dpkg -i "${{ needs.build.outputs.deb_name }}"
@@ -138,7 +139,8 @@ jobs:
 
           rg-chain --version
           rg-chain --help
-          rg-chain --man | head -n 5
+          rg-chain --man > /tmp/rg-chain.1
+          head -n 5 /tmp/rg-chain.1
           test -f /usr/share/man/man1/rg-chain.1
           test -f /usr/share/rg-chain/rules/telecom-binary.toml
 
