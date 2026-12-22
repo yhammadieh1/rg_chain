@@ -31,9 +31,23 @@ contents:
     file_info:
       mode: 0644
 
-  - src: rules
-    dst: /usr/share/rg-chain/rules
-    type: tree
+  - dst: /usr/share/rg-chain/rules
+    type: dir
+    file_info:
+      mode: 0755
+
+  - src: rules/telecom-binary.toml
+    dst: /usr/share/rg-chain/rules/telecom-binary.toml
+    file_info:
+      mode: 0644
+
+  - src: rules/java-core.toml
+    dst: /usr/share/rg-chain/rules/java-core.toml
+    file_info:
+      mode: 0644
+
+  - src: rules/generic-trace-id.toml
+    dst: /usr/share/rg-chain/rules/generic-trace-id.toml
     file_info:
       mode: 0644
 
