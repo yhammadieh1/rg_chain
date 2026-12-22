@@ -1,0 +1,42 @@
+# nFPM package config for building .deb (Ubuntu/Debian) and .rpm (RHEL/Alma/Rocky)
+# Docs: https://nfpm.goreleaser.com/
+#
+# Built in CI with:
+#   VERSION="0.1.0" nfpm pkg --packager deb --target rg-chain_0.1.0_amd64.deb
+#   VERSION="0.1.0" nfpm pkg --packager rpm --target rg-chain-0.1.0-1.x86_64.rpm
+
+name: "rg-chain"
+arch: "amd64"
+platform: "linux"
+version: "${VERSION}"
+release: "1"
+section: "utils"
+priority: "optional"
+maintainer: "yhammadieh1 <https://github.com/yhammadieh1/rg_chain>"
+description: |
+  Fast, rule-driven transitive log correlation CLI built on ripgrep's core crates.
+  Reads plain text and .gz archives strictly read-only, supports TOML rules and
+  bounded sliding time windows, and includes an embedded man page.
+homepage: "https://github.com/yhammadieh1/rg_chain"
+license: "MIT OR Apache-2.0"
+
+contents:
+  - src: target/x86_64-unknown-linux-musl/release/rg-chain
+    dst: /usr/bin/rg-chain
+    file_info:
+      mode: 0755
+
+  - src: man/rg-chain.1
+    dst: /usr/share/man/man1/rg-chain.1
+    file_info:
+      mode: 0644
+
+  - src: rules/*.toml
+    dst: /usr/share/rg-chain/rules/
+    file_info:
+      mode: 0644
+
+  - src: README.md
+    dst: /usr/share/doc/rg-chain/README.md
+    file_info:
+      mode: 0644

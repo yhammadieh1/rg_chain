@@ -1,6 +1,8 @@
 /target
 /dist
 *.tar.gz
+*.deb
+*.rpm
 SHA256SUMS.txt
 .DS_Store
 Thumbs.db
