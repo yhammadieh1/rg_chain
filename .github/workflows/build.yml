@@ -131,7 +131,8 @@ jobs:
           set -x
           if [ "${{ matrix.pkg_type }}" = "deb" ]; then
             dpkg-deb -c "${{ needs.build.outputs.deb_name }}"
-            dpkg -i "${{ needs.build.outputs.deb_name }}"
+            # Ubuntu minimal container images exclude /usr/share/man/* in /etc/dpkg/dpkg.cfg.d/excludes
+            dpkg --path-include='/usr/share/man/*' -i "${{ needs.build.outputs.deb_name }}"
           else
             rpm -qlp "${{ needs.build.outputs.rpm_name }}"
             rpm -ivh "${{ needs.build.outputs.rpm_name }}"
