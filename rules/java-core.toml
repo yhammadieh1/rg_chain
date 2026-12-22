@@ -1,0 +1,37 @@
+# Java core service trace correlation (callId, smppId, worker thread)
+#
+# Usage:
+#   rg-chain --rule rules/java-core.toml --seed 123456789012 \
+#     --from "20.12.2026 12:04:00" --to "20.12.2026 12:06:00" *.log.gz
+
+name = "java-core"
+description = "Correlate Java core logs via MSISDN -> callId/smppId (global) + worker thread (bounded window)"
+
+[window]
+timestamp_regex = '^(\d{2}\.\d{2}\.\d{4} \d{2}:\d{2}:\d{2})'
+timestamp_format = "DD.MM.YYYY HH:MM:SS"
+
+[seed]
+literal = true
+
+[[extract]]
+name = "call_id"
+regex = '(?i)call_?ids?[=:\s]+([0-9a-fA-F]{8,16})'
+scope = "global"
+max_rounds = 3
+literal = true
+
+[[extract]]
+name = "smpp_id"
+regex = '(?i)smpp_?id[=:\s]+([0-9a-fA-F]{8})'
+scope = "global"
+max_rounds = 3
+literal = true
+
+[[extract]]
+name = "worker_thread"
+regex = '\[((?:WinterTaskExecutor_core|ThreadPoolTaskExecutor-|New I/O worker #)\d+)\]'
+scope = "window"
+before = "1s"
+after = "2s"
+match_template = '\[{token}\]'

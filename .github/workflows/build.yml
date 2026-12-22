@@ -1,0 +1,173 @@
+name: Build & Release rg-chain
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  TARGET: x86_64-unknown-linux-musl
+  BIN_NAME: rg-chain
+
+jobs:
+  build:
+    name: Build static Linux binary (musl)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      archive_name: ${{ steps.meta.outputs.archive_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read package version
+        id: meta
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/version\s*=\s*"([^"]+)"/\1/')
+          ARCHIVE="rg-chain-v${VERSION}-linux-x86_64-static.tar.gz"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "archive_name=${ARCHIVE}" >> "$GITHUB_OUTPUT"
+
+      - name: Install musl tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+
+      - name: Install Rust toolchain & musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --target "${{ env.TARGET }}"
+
+      - name: Package universal static release bundle
+        run: |
+          DIST="dist/rg-chain"
+          mkdir -p "${DIST}/man" "${DIST}/rules"
+          cp "target/${{ env.TARGET }}/release/${{ env.BIN_NAME }}" "${DIST}/"
+          chmod +x "${DIST}/${{ env.BIN_NAME }}"
+          cp man/rg-chain.1 "${DIST}/man/"
+          cp rules/*.toml "${DIST}/rules/"
+          cp README.md "${DIST}/"
+          tar -C dist -czf "${{ steps.meta.outputs.archive_name }}" rg-chain
+          sha256sum "${{ steps.meta.outputs.archive_name }}" > SHA256SUMS.txt
+          ls -lh "${{ steps.meta.outputs.archive_name }}" SHA256SUMS.txt
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rg-chain-linux-x86_64-static
+          path: |
+            ${{ steps.meta.outputs.archive_name }}
+            SHA256SUMS.txt
+
+  verify-distros:
+    name: Smoke-test on ${{ matrix.os_label }}
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_label: "Ubuntu 24.04"
+            image: "ubuntu:24.04"
+            slug: "ubuntu-24"
+          - os_label: "Ubuntu 26.04"
+            image: "ubuntu:26.04"
+            slug: "ubuntu-26"
+          - os_label: "RHEL 8 (UBI 8)"
+            image: "registry.access.redhat.com/ubi8/ubi:latest"
+            slug: "rhel-8"
+          - os_label: "RHEL 9 (UBI 9)"
+            image: "registry.access.redhat.com/ubi9/ubi:latest"
+            slug: "rhel-9"
+    container:
+      image: ${{ matrix.image }}
+    steps:
+      - name: Download built artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rg-chain-linux-x86_64-static
+
+      - name: Extract and smoke-test binary on ${{ matrix.os_label }}
+        run: |
+          tar -xzf "${{ needs.build.outputs.archive_name }}"
+          ./rg-chain/rg-chain --version
+          ./rg-chain/rg-chain --help
+          ./rg-chain/rg-chain --man | head -n 5
+
+          # End-to-end correlation smoke test (seed -> Obj ID bounded window + stop_when)
+          cat <<'EOF' > /tmp/sample.log
+          2026-12-20 12:05:10 [Obj ID = 42] before event for subscriber
+          2026-12-20 12:05:11 [Obj ID = 42] MSISDN=123456789012 CallID=000000000000abcd
+          2026-12-20 12:05:12 [Obj ID = 42] St: 0 NUL reset
+          2026-12-20 12:05:12 [Obj ID = 42] unrelated subscriber after reset
+          2026-12-20 12:05:20 CallID=000000000000abcd late correlated event
+          EOF
+
+          ./rg-chain/rg-chain \
+            --rule ./rg-chain/rules/telecom-binary.toml \
+            --seed 123456789012 \
+            /tmp/sample.log > /tmp/out.log
+
+          cat /tmp/out.log
+          grep -q "before event for subscriber" /tmp/out.log
+          grep -q "late correlated event" /tmp/out.log
+          if grep -q "unrelated subscriber after reset" /tmp/out.log; then
+            echo "FAIL: stop_when did not halt Obj ID tracking"
+            exit 1
+          fi
+          echo "PASS on ${{ matrix.os_label }}"
+
+      - name: Upload verified distro bundle (${{ matrix.slug }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: rg-chain-${{ matrix.slug }}-x86_64
+          path: |
+            ${{ needs.build.outputs.archive_name }}
+            SHA256SUMS.txt
+
+  release:
+    name: Publish GitHub Release
+    needs: [ build, verify-distros ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: rg-chain-linux-x86_64-static
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          body: |
+            Universal static `x86_64-unknown-linux-musl` binary (zero glibc dependency).
+
+            **Verified on:**
+            - Ubuntu 24.04 (`ubuntu-24`)
+            - Ubuntu 26.04 (`ubuntu-26`)
+            - RHEL 8 (`ubi8/ubi`)
+            - RHEL 9 (`ubi9/ubi`)
+
+            **Quick install:**
+            ```bash
+            tar -xzf ${{ needs.build.outputs.archive_name }}
+            sudo install -m 0755 rg-chain/rg-chain /usr/local/bin/rg-chain
+            sudo install -m 0644 rg-chain/man/rg-chain.1 /usr/local/share/man/man1/rg-chain.1
+            rg-chain --version
+            ```
+          files: |
+            ${{ needs.build.outputs.archive_name }}
+            SHA256SUMS.txt

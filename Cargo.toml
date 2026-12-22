@@ -1,0 +1,31 @@
+[package]
+name = "rg-chain"
+version = "0.1.0"
+edition = "2021"
+description = "Fast, rule-driven transitive log correlation tool built on ripgrep's core search crates"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "rg-chain"
+path = "src/main.rs"
+
+[dependencies]
+# Core search crates powering ripgrep
+memchr = "2"
+aho-corasick = "1"
+regex = "1"
+bstr = "1"
+
+# Pure-Rust streaming gzip decompression (zero external deps, easy musl static build)
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+# CLI & rule configuration
+clap = { version = "4", features = ["derive", "wrap_help"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

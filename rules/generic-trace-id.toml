@@ -1,0 +1,21 @@
+# Generic trace/request ID correlation rule
+#
+# Usage:
+#   rg-chain --rule rules/generic-trace-id.toml --seed "user@example.com" app.log.gz
+
+name = "generic-trace-id"
+description = "Correlate generic application logs via seed -> trace_id / request_id"
+
+[window]
+timestamp_regex = '^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2})'
+timestamp_format = "YYYY-MM-DD HH:MM:SS"
+
+[seed]
+literal = true
+
+[[extract]]
+name = "trace_id"
+regex = '(?i)(?:trace_?id|request_?id|req_?id|correlation_?id)[=:\s"]+([A-Za-z0-9\-_]{6,64})'
+scope = "global"
+max_rounds = 3
+literal = true

@@ -1,0 +1,172 @@
+.TH RG-CHAIN 1 "December 2026" "rg-chain 0.1.0" "User Commands"
+.SH NAME
+rg-chain \- fast, rule-driven transitive log correlation tool
+.SH SYNOPSIS
+.B rg-chain
+[\fIOPTIONS\fR]
+\fB\-s\fR \fIPATTERN\fR...
+\fIFILES\fR...
+.br
+.B rg-chain
+\fB\-\-man\fR
+.br
+.B rg-chain
+\fB\-h\fR | \fB\-\-help\fR
+.br
+.B rg-chain
+\fB\-V\fR | \fB\-\-version\fR
+.SH DESCRIPTION
+.B rg-chain
+is a general-purpose, high-performance log correlation CLI built on the core
+search crates that power \fBripgrep\fR (\fBmemchr\fR, \fBaho\-corasick\fR,
+\fBregex\fR, and \fBbstr\fR).
+.PP
+Unlike a single-pass \fBgrep\fR or \fBrg\fR invocation, \fBrg-chain\fR matches
+initial seed patterns, extracts new correlation tokens (such as \fBCallID\fR,
+\fBsmppId\fR, \fBObj ID\fR, \fBtrace_id\fR, or worker thread names) \fIonly\fR
+from matched lines, and feeds those tokens back into the search:
+.TP
+.B global scope
+Performs fixed-point transitive expansion across all input files using a batched
+\fBAho\-Corasick\fR automaton until no new tokens are discovered or
+\fBmax_rounds\fR is reached. Ideal for unique identifiers such as
+\fBCallID\fR, \fBsmppId\fR, or \fBrequest_id\fR.
+.TP
+.B window scope
+Runs a per-file sliding ring buffer over raw byte lines. When a seed or global
+match yields a scoped token, \fBrg-chain\fR retroactively matches lines in
+\fB[t \- before, t]\fR and tracks the token forward through \fB[t, t + after]\fR
+until expiration or a \fBstop_when\fR reset pattern matches. Ideal for reused
+identifiers such as \fBObj ID\fR or thread pool names.
+.PP
+All matched lines are emitted deduplicated and in their original file order.
+Both plain text logs and \fB.gz\fR archives (including multi-member gzip files)
+are read strictly read-only using pure-Rust streaming decompression
+(\fBflate2\fR with \fBminiz_oxide\fR); original files are never modified.
+.SH OPTIONS
+.TP
+\fB\-r\fR, \fB\-\-rule\fR \fIFILE\fR
+Path to a TOML correlation rule file. When specified, overrides ad-hoc
+extraction flags (\fB\-e\fR, \fB\-w\fR, \fB\-\-stop\-when\fR, \fB\-\-max\-rounds\fR).
+.TP
+\fB\-s\fR, \fB\-\-seed\fR \fIPATTERN\fR
+Initial seed pattern to search for (repeatable). Matched as a fast SIMD literal
+by default unless \fB\-E\fR / \fB\-\-seed\-regex\fR is set.
+.TP
+\fB\-E\fR, \fB\-\-seed\-regex\fR
+Interpret \fB\-\-seed\fR values as regular expressions instead of literal strings.
+.TP
+\fB\-e\fR, \fB\-\-extract\fR \fIREGEX\fR
+Ad-hoc extraction regex (repeatable). Capture group 1 (or the full match if no
+group is present) becomes the token added back to the search.
+.TP
+\fB\-w\fR, \fB\-\-window\fR \fIDUR\fR
+Bounded look-back and look-forward window for ad-hoc \fB\-\-extract\fR rules
+(for example: \fB2s\fR, \fB15s\fR, \fB1m\fR, \fB500ms\fR). When omitted, ad-hoc
+rules use \fBglobal\fR scope.
+.TP
+\fB\-\-stop\-when\fR \fIREGEX\fR
+Stop tracking an active ad-hoc \fBwindow\fR token after a matching line matches
+\fIREGEX\fR (for example: \fB'St:\\s*0\\s+NUL'\fR).
+.TP
+\fB\-\-max\-rounds\fR \fIN\fR
+Maximum number of transitive expansion rounds for ad-hoc \fBglobal\fR rules.
+Default: \fB3\fR.
+.TP
+\fB\-\-from\fR \fITIMESTAMP\fR
+Start timestamp inclusive (for example \fB"2026-12-20 12:04:00"\fR or
+\fB"20.12.2026 12:04:00"\fR). Continuation lines without timestamps are kept.
+.TP
+\fB\-\-to\fR \fITIMESTAMP\fR
+End timestamp inclusive.
+.TP
+\fB\-\-ts\-regex\fR \fIREGEX\fR
+Optional regex whose capture group 1 extracts timestamps from log lines in
+ad-hoc mode.
+.TP
+\fB\-\-ts\-format\fR \fIFMT\fR
+Timestamp format used to parse \fB\-\-from\fR, \fB\-\-to\fR, and line timestamps:
+\fBYYYY\-MM\-DD HH:MM:SS\fR (default) or \fBDD.MM.YYYY HH:MM:SS\fR.
+.TP
+\fB\-o\fR, \fB\-\-output\fR \fIFILE\fR
+Write matched lines to \fIFILE\fR instead of standard output.
+.TP
+\fB\-\-man\fR
+Print the embedded troff manual page to standard output. Pipe to
+\fBman \-l \-\fR to view it formatted on Linux without installing into
+\fI/usr/share/man\fR.
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print concise help information.
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version information.
+.SH RULE FILE FORMAT (TOML)
+A TOML rule file defines the timestamp parser, seed matching mode, and one or
+more \fB[[extract]]\fR stages:
+.PP
+.nf
+name = "telecom-binary"
+
+[window]
+timestamp_regex = '^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2})'
+timestamp_format = "YYYY-MM-DD HH:MM:SS"
+
+[seed]
+literal = true
+
+[[extract]]
+name = "call_id"
+regex = 'CallID=([0-9a-fA-F]{16})'
+scope = "global"
+max_rounds = 3
+literal = true
+
+[[extract]]
+name = "obj_id"
+regex = 'Obj ID\\s*=\\s*(\\d+)'
+scope = "window"
+before = "2s"
+after = "2s"
+stop_when = 'St:\\s*0\\s+NUL'
+match_template = 'Obj ID\\s*=\\s*{token}\\b'
+.fi
+.PP
+When \fBmatch_template\fR is set on a \fBwindow\fR rule, \fB{token}\fR is
+replaced with the regex-escaped extracted value. This prevents short numeric
+IDs from accidentally matching unrelated numbers on other lines.
+.SH EXAMPLES
+.TP
+Correlate telecom binary traces with a rule file:
+.nf
+rg-chain --rule rules/telecom-binary.toml \\
+  --seed 123456789012 \\
+  --from "2026-12-20 12:04:00" --to "2026-12-20 12:06:00" \\
+  trace*.log.gz > case_trace.log
+.fi
+.TP
+Quick ad-hoc MSISDN to Obj ID correlation without a TOML file:
+.nf
+rg-chain --seed 123456789012 \\
+  --extract 'Obj ID\\s*=\\s*(\\d+)' \\
+  --window 2s \\
+  --stop-when 'St:\\s*0\\s+NUL' \\
+  trace*.log.gz
+.fi
+.TP
+View this manual page directly from the binary:
+.nf
+rg-chain --man | man -l -
+.fi
+.SH EXIT STATUS
+.TP
+.B 0
+Completed successfully (even if zero lines matched).
+.TP
+.B 1
+An error occurred (invalid arguments, rule parse failure, or I/O error).
+.SH SAFETY
+\fBrg-chain\fR opens all input files read-only and never modifies, removes, or
+decompresses \fB.gz\fR archives in place.
+.SH SEE ALSO
+\fBrg\fR(1), \fBman\fR(1)

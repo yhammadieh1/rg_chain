@@ -1,0 +1,45 @@
+# Telecom binary trace correlation (CallID, smppId, Obj ID)
+#
+# Usage:
+#   rg-chain --rule rules/telecom-binary.toml --seed 123456789012 \
+#     --from "2026-12-20 12:04:00" --to "2026-12-20 12:06:00" trace*.log.gz
+
+name = "telecom-binary"
+description = "Correlate telecom binary traces via MSISDN -> CallID/smppId (global) + Obj ID (bounded window)"
+
+[window]
+# Matches leading timestamps like: 2026-12-20 12:05:13
+timestamp_regex = '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})'
+# Format is used to parse timestamps into epoch seconds for before/after windows
+timestamp_format = "YYYY-MM-DD HH:MM:SS"
+
+[seed]
+# Treat --seed values as fast SIMD literals (set false for regex)
+literal = true
+
+[[extract]]
+name = "call_id"
+regex = 'CallID=([0-9a-fA-F]{16})'
+scope = "global"
+max_rounds = 3
+# Optional: restrict re-search to lines containing the captured token literally
+literal = true
+
+[[extract]]
+name = "smpp_id"
+regex = 'smppId=([0-9a-fA-F]{8})'
+scope = "global"
+max_rounds = 3
+literal = true
+
+[[extract]]
+name = "obj_id"
+regex = 'Obj ID\s*=\s*(\d+)'
+scope = "window"
+before = "2s"
+after = "2s"
+# Stop tracking this Obj ID when the object state resets
+stop_when = 'St:\s*0\s+NUL'
+# Optional: when matching this token back against lines, use a regex containing {token}
+# to avoid matching unrelated numbers like "12345" inside a phone number or timestamp.
+match_template = 'Obj ID\s*=\s*{token}\b'
